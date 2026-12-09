@@ -1,104 +1,56 @@
-# Aerotaxi RL: seguimiento de un punto de referencia móvil con PPO (Isaac Lab)
+## Configuration
 
-Entrenamiento y evaluación de una política de control para un aerotaxi eléctrico de despegue vertical (≈2000 kg, 4 rotores) que debe seguir un punto de referencia móvil en 3D. La política se entrena con PPO (`rsl-rl`) sobre Isaac Lab y se evalúa en robustez frente a semillas, retardos de actuador y viento.
+All paths and run settings are defined in the first cells of `ppo_grid_hiperparametros.ipynb`. Every later cell reads them, so they are set once at the top.
 
-Proyecto desarrollado para un TFM y un artículo para IEEE RA-L.
+### Cell 0: general parameters
 
-## Contenido
-
-- [Descripción](#descripción)
-- [Requisitos](#requisitos)
-- [Entorno de simulación](#entorno-de-simulación)
-- [Entrenamiento](#entrenamiento)
-- [Evaluación](#evaluación)
-- [Métricas y radar](#métricas-y-radar)
-
-## Descripción
-
-La política recibe 16 observaciones a 50 Hz y produce 4 acciones (una por rotor). El dron debe seguir un punto de referencia generado aleatoriamente en cada episodio (25 s, 1250 pasos), manteniendo estabilidad de actitud y sin caerse.
-
-Puntos principales:
-
-- Referencia aleatoria generada por `ReferenceGenerator` (`dynamics_utils.py`): velocidad y aceleración limitadas, valla y límites de altura, giro de rumbo y cambios de velocidad vertical.
-- Modelo de rotores con empuje por rotor acotado, arrastre aerodinámico y asimetría delantero/trasero.
-- Aleatorización de dinámica: masa, retardo de actuador (`ActuatorLag`) y viento con ráfagas (`OUWind`).
-- Entrenamiento masivo en paralelo (8196 entornos) y búsqueda aleatoria de hiperparámetros.
-- Evaluación de robustez automatizada, con tablas, radar de 5 ejes y gráficas comparativas.
-
-## Requisitos
-
-- NVIDIA Isaac Sim 5.1 e Isaac Lab (probado con `isaaclab` 0.54.x).
-- `rsl-rl`, PyTorch, `pandas`, `numpy`, `matplotlib`.
-- GPU NVIDIA con VRAM suficiente para 8196 entornos en paralelo.
-- Windows (`isaaclab.bat`) o Linux/Docker (`isaaclab.sh`).
-
-## Entorno de simulación
-
-| Elemento | Descripción |
+| Variable | What it controls |
 |---|---|
-| Observaciones | 16, a 50 Hz (`step_dt = 0.02 s`) |
-| Acciones | 4 (empuje por rotor) |
-| Episodio | 25 s (1250 pasos) |
-| Referencia | Aleatoria, con velocidad y aceleración acotadas, valla y límites de altura |
-| Aleatorización | Masa (hasta 2200 kg), retardo de actuador, viento con ráfagas |
-| Actuador | Empuje por rotor acotado; ω entre 0.5 y 1.5 ω_hover |
-| Política | Actor MLP 16→64→64→4; normalización de observaciones exportada con el modelo |
+| `execution_mode` | `"W"` generates PowerShell scripts for Windows. `"L"` generates bash scripts for Linux/Docker. |
+| `experiment_name` / `task_name` | Name of the experiment (e.g. `command18`) and the matching task (`Command18`). Together with the config index they form the run name `ppo_random_<experiment_name>_<n>` and the task id `Isaac-<task_name>-Aerotaxi-RANDOM-<n>`. |
+| `cfg_dir` | Folder where the PPO config files and the run scripts (`run_all.ps1` / `run_all.sh`, `run_tests_*.ps1` / `.sh`) are written. |
+| `path_resultados` | Training results folder: `reward_best_models.csv`, `rewards_play_PPO.csv`, the `best_model_*.pt` checkpoints, `exported/` policies and `trayectorias_3d/` trajectories. |
+| `path_resultados_ev2` | Robustness evaluation folder: `rewards_play_PPO.csv`, `metricas_robustez_<run>.csv` and the radar and metric figures. |
+| `isaaclab_bat` | Path to `isaaclab.bat` (Windows) or `isaaclab.sh` (Linux). |
+| `train_script` / `play_script` | Paths to `train.py` and `play.py`. |
+| `num_iter` | Training iterations per run (default 4001). |
+| `num_steps_per_env` | Rollout length per environment and update (default 128). |
+| `test_seed` | Seed used for the test runs and for the delay and wind evaluations (default 1001). |
 
-**Recompensas** (pesos definidos en `RewardsCfg`):
+`id_task` and `powershell_script` are derived from the values above.
 
-- `rew_pos2`: seguimiento de posición (gaussiana del error).
-- `rew_track_vel3`: alineación de la velocidad con la velocidad de referencia.
-- `rew_heading`: alineación del morro con la dirección de avance.
-- `rew_attitude_stability2` y `rew_ang_vel_stability4`: estabilidad de actitud y de velocidad angular.
-- `rew_action_rate`: penalización del cambio de acción.
+Both the Windows and the Linux branches define their own set of paths. Only the branch matching `execution_mode` is used.
 
-**Terminaciones**: `bad_attitude` (|roll| o |pitch| > 60°), `below_min_altitude`, `safety_shutdown` y `time_out`.
+### Cell 1: hyperparameter grid
 
-## Entrenamiento
+- `param_options` is the search space: `init_noise_std`, actor and critic sizes, activation, loss and clip coefficients, entropy, epochs and mini-batches, learning rate, `gamma`, `lam`, `max_grad_norm` and `desired_kl`.
+- `num_trials` is the number of configurations (default 35). `random.seed(19)` makes the sampling reproducible, so the same configuration index has the same hyperparameters in every notebook.
+- The training script launches each run with `--num_envs 8196 --headless` (variable `num_envs_i`).
+- The cell writes one `ppo_random_<experiment_name>_<n>_cfg.py` per configuration into `cfg_dir`, plus the script that runs all of them.
 
-Los entrenamientos se lanzan desde el notebook `ppo_grid_hiperparametros.ipynb`, que genera:
+### Cell 2: training execution
 
-- una configuración PPO por experimento (búsqueda aleatoria con semilla fija, 35 configuraciones),
-- el script de ejecución (`run_all.ps1` en Windows o `run_all.sh` en Linux).
+Runs the script generated in cell 1 (`powershell.exe` on Windows, `bash` on Linux) and streams its output. It has no settings of its own.
 
-La ejecución se selecciona al principio del notebook:
+### Evaluation cells
 
-```python
-execution_mode = "W"        # "W" = Windows (PowerShell), "L" = Linux (bash)
-experiment_name = "command18"
-task_name = "Command18"
-```
+- **Trajectory recording** (`RECORD_STATES`, `DIR_TRAYECTORIAS`): runs the target model with 256 environments and saves `tracking_3D_<run>.csv` into `trayectorias_3d/`. `MODELO_OBJETIVO` is taken automatically from the best model of the train-vs-test ranking.
+- **Robustness evaluation** (`num_envs_eval`, `eval_seeds`, `eval_delays`, `eval_winds`): defines the 15 evaluations (5 seeds, 5 actuator delays, 5 wind conditions) and writes the scripts that run them. Results go to `path_resultados_ev2`.
 
-Parámetros comunes: 4001 iteraciones, 128 pasos por entorno y actualización, 8196 entornos, `schedule = "adaptive"` y normalización empírica de observaciones. El mejor checkpoint de cada configuración se guarda como `best_model_<run>_<num_envs>.pt`.
+### Last cell of the env_23 notebook: comparison of the two best models
 
-## Evaluación
+The last cell of the `env_23` notebook compares the best model of `env_22` with the best model of `env_23`: robustness metrics, failures, Global Score and position error.
 
-Evaluación de un modelo con grabación de trayectorias:
+**This cell does not use the paths from cell 0.** It defines its own result locations, and they must point to the folders where each environment saved its data:
 
-```bash
-isaaclab.sh -p play.py \
-  --task Isaac-Command18-Aerotaxi-RANDOM-4 \
-  --num_envs 256 --headless --seed 1001 \
-  --checkpoint best_model_ppo_random_command18_4_8196.pt \
-  --record_states --states_csv_dir trayectorias_3d
-```
-
-Evaluaciones de robustez (1024 entornos, 15 evaluaciones por modelo):
-
-| Grupo | Condiciones |
+| Variable | Points to |
 |---|---|
-| Multisemilla | semillas 1001-1005 |
-| Retardo | 0, 20, 40 ms y fuera de rango: 80, 120 ms |
-| Viento | 0 m/s; 4 m/s (g = 1.5); 8 m/s (g = 2); fuera de rango: 12 m/s (g = 3.5) y 16 m/s (g = 5) |
+| `base` | Parent folder that contains the results of both environments (one value for Windows and another for Linux, chosen by `execution_mode`). |
+| `rutas_grid["env_22"]` / `rutas_grid["env_23"]` | Training results folder of each environment (`resultados_grid_command_v22` and `resultados_grid_command_v23`). It must contain `trayectorias_3d/tracking_3D_<run>.csv`. |
+| `rutas_ev2["env_22"]` / `rutas_ev2["env_23"]` | Robustness evaluation folder of each environment (`resultados_env22_ev2` and `resultados_env23_ev2`). It must contain `metricas_robustez_<run>.csv`. |
+| `run_id` | Name of the compared model (`ppo_random_command18_4`). It must be the same in both environments. |
+| `UMBRAL_ERROR` | Position error threshold, computed from `MAX_POS`. |
 
-El retardo y el viento se controlan con las variables de entorno `AEROTAXI_TAU_MS`, `AEROTAXI_WIND_MS` y `AEROTAXI_GUST_STD`.
+The comparison figure is saved as `comparativa_env22_vs_env23.png` inside `base`.
 
-Salidas por modelo: `metricas_robustez_<run>.csv`, `radares_<run>_<n>envs.png`, `metricas_<run>_<n>envs.png` y `tracking_3D_<run>.csv` con las trayectorias.
-
-## Métricas y radar
-
-Cinco ejes normalizados a 0-100 %: **Estabilidad**, **Tracking**, **Suavidad**, **Seguridad** (éxito) y **Robustez**. El **Global Score** pondera Tracking 0.35, Seguridad 0.25, Estabilidad 0.20, Robustez 0.10 y Suavidad 0.10.
-
-Para el seguimiento de posición, el tope `MAX_POS = 1.5` equivale a un error de ≈2.4 m, calculado con `rew_pos2 = 2·exp(-0.05·e²)`. Por encima de ese error el término de posición deja de contar como 100 % de tracking.
-
-El notebook incluye además una figura comparativa entre dos modelos entrenados con rutas distintas: caídas (%), Global Score y error de posición por condición de evaluación.
+Because both environments use the same `experiment_name`, their runs have identical names. Keep the results of each environment in separate folders (`v22` and `v23`), otherwise their files overwrite each other.
