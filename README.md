@@ -1,3 +1,23 @@
+## Notebook overview
+
+`ppo_grid_hiperparametros.ipynb` is a training pipeline for drone control policies in Isaac Lab. It trains PPO policies (`rsl-rl`) with a **built-in random hyperparameter search**: the notebook samples a configurable number of configurations (35 by default) from a defined search space, with a fixed seed so the search is reproducible. It then generates one config file per sample, launches all the training runs, and keeps the best checkpoint of each. This search is the core of the notebook. It lets you compare many PPO configurations under identical conditions with a single execution.
+
+To support this, some base Isaac Lab files were modified (the training runner, the play script and the evaluation utilities) so that the most relevant metrics are saved during training and evaluation. These include reward terms, termination causes, per-episode results and 3D trajectories. The notebook reads them to rank the configurations and to compare train and test performance.
+
+The pipeline covers the full workflow:
+
+1. **Setup:** execution mode (Windows or Linux), result folders and run parameters.
+2. **Random search:** generation of the PPO configurations and of the script that trains them.
+3. **Training:** execution of all runs in Isaac Lab, with the best model of each one saved.
+4. **Analysis:** ranking of the configurations by reward, termination causes and stability.
+5. **Test and trajectories:** evaluation of the best models and plots of tracking against the reference.
+6. **Robustness evaluation:** tests across seeds, actuator delays and wind conditions, including out-of-range ones.
+7. **Metrics and radar:** five normalized scores (stability, tracking, smoothness, safety, robustness), a Global Score and radar charts.
+
+The environment randomizes the reference routes in every episode, as well as the drone mass, actuator delay and wind. This makes the trained policies robust to varied flights, not to a single trajectory.
+
+The notebook is also a reusable pipeline: to train other drone models, only the environment files need to change (dynamics, rewards, route generation), while the search, training and evaluation stay the same. The `env_23` notebook adds a final cell that compares the two best models obtained from different route configurations.
+
 ## Configuration
 
 All paths and run settings are defined in the first cells of `ppo_grid_hiperparametros.ipynb`. Every later cell reads them, so they are set once at the top.
