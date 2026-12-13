@@ -160,10 +160,15 @@ class ReferenceGenerator:
         else:
             # circulo : |v| = amp*w          , |a| = amp*w^2           -> w <= a_max/vmax
             # lemnisc.: |v|max = sqrt(2)*amp*w, |a|max ~ 2.1*amp*w^2   -> w mas baja (x0.5) y amp = v/(1.5 w)
+            amp_max = 0.45 * self.fence  # Con fence=130m -> amp_max=58.5m (diámetro máx. 117m)
+            amp = _u(n, 0.4 * amp_max, amp_max, self.device)
             v = _u(n, *self.speed_range, self.device)
-            k, wf = (1.0, 1.0) if self.mode == "circle" else (1.5, 0.5)
-            w = (self.a_max / self.vmax_xy) * wf * _u(n, 0.7, 1.0, self.device)
-            self.w[ids], self.amp[ids] = w, v / (k * w)
+            k_v, k_a = (1.0, 1.0) if self.mode == "circle" else (1.5, 2.1)
+            # Velocidad angular acotada por velocidad deseada Y por aceleración máxima física (a_max)
+            w_vel = v / (k_v * amp)
+            w_acc = torch.sqrt(self.a_max / (k_a * amp))
+            w = torch.minimum(w_vel, w_acc)
+            self.w[ids], self.amp[ids] = w, amp
             self.phi[ids] = _u(n, 0.0, 2 * math.pi, self.device)
             self.amp_z[ids] = _u(n, 1.0, 3.0, self.device)
             self.vel[ids] = vel0

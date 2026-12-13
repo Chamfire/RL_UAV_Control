@@ -1,0 +1,4 @@
+Modelo,Fallos Nominal (%),Return Nominal,Fallos Viento OOD (12 m/s) (%),Return Viento OOD (12 m/s),Fallos Viento Severo (16 m/s) (%),Return Viento Severo (16 m/s),Fallos Retardo 40 ms (%),Return Retardo 40 ms,Fallos Retardo OOD (100 ms) (%),Return Retardo OOD (100 ms),Fallos Retardo OOD (150 ms) (%),Return Retardo OOD (150 ms)
+Full (env_23),0.0,376.13,0.0,375.57,0.0,374.66,0.0,375.9,0.4,372.91,6.0,353.78
+Sin retardo (tau=0),0.0,375.78,0.0,375.16,0.0,374.19,0.0,375.45,1.5,368.91,8.7,343.52
+Sin viento (wind=0),0.0,374.1,0.1,373.06,0.6,371.21,0.0,373.84,0.9,369.52,6.0,352.95

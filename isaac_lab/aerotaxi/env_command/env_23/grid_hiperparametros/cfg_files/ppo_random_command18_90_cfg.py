@@ -10,7 +10,7 @@ class Command18PPORunnerCfg(RslRlOnPolicyRunnerCfg):
     run_name = "ppo_random_command18_4"
     resume = False
     empirical_normalization = True
-    csv_path_metrics = "C:/Users/Teresa/Documents/GitHub/navsim/tmp/tmpTeresa/resultados_env23_ev2"
+    csv_path_metrics = "C:/Users/Teresa/Documents/GitHub/RL_UAV_Control/tmp/tmpTeresa/resultados_env23_ev2"
     callbacks = True
     policy = RslRlPpoActorCriticCfg(
         init_noise_std=0.2,

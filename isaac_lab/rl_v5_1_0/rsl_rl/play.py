@@ -46,6 +46,7 @@ parser.add_argument("--see", action="store_true", default=False, help="Disable t
 parser.add_argument("--record_states", action="store_true", default=False, help="Activa el registro de posiciones y velocidades del dron y el objetivo.")
 parser.add_argument("--states_csv_dir", type=str, default=None, help="Ruta de la carpeta donde exportar el CSV de trayectorias (por defecto, usa csv_path_metrics).")
 parser.add_argument("--tag", type=str, default="", help="Nombre que tendrá la evaluación.")
+parser.add_argument("--controller", type=str, default="ppo", choices=["ppo", "geometric"], help="Controlador a evaluar.")
 # -----------------
 
 
@@ -116,17 +117,22 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
     log_root_path = os.path.join("logs", "rsl_rl", agent_cfg.experiment_name)
     log_root_path = os.path.abspath(log_root_path)
     print(f"[INFO] Loading experiment from directory: {log_root_path}")
-    if args_cli.use_pretrained_checkpoint:
-        resume_path = get_published_pretrained_checkpoint("rsl_rl", train_task_name)
-        if not resume_path:
-            print("[INFO] Unfortunately a pre-trained checkpoint is currently unavailable for this task.")
-            return
-    elif args_cli.checkpoint:
-        resume_path = retrieve_file_path(args_cli.checkpoint)
-    else:
-        resume_path = get_checkpoint_path(log_root_path, agent_cfg.load_run, agent_cfg.load_checkpoint)
 
-    log_dir = os.path.dirname(resume_path)
+    if args_cli.controller == "geometric":
+        resume_path = None
+        log_dir = log_root_path
+    else:
+        if args_cli.use_pretrained_checkpoint:
+            resume_path = get_published_pretrained_checkpoint("rsl_rl", train_task_name)
+            if not resume_path:
+                print("[INFO] Unfortunately a pre-trained checkpoint is currently unavailable for this task.")
+                return
+        elif args_cli.checkpoint:
+            resume_path = retrieve_file_path(args_cli.checkpoint)
+        else:
+            resume_path = get_checkpoint_path(log_root_path, agent_cfg.load_run, agent_cfg.load_checkpoint)
+
+        log_dir = os.path.dirname(resume_path)
 
     # set the log directory for the environment (works for all environment types)
     env_cfg.log_dir = log_dir
@@ -155,40 +161,48 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
     # wrap around environment for rsl-rl
     env = RslRlVecEnvWrapper(env, clip_actions=agent_cfg.clip_actions)
 
-    print(f"[INFO]: Loading model checkpoint from: {resume_path}")
-    # load previously trained model
-    if agent_cfg.class_name == "OnPolicyRunner":
-        runner = MyOnPolicyRunner(env, agent_cfg.to_dict(), log_dir=None, device=agent_cfg.device)
-    elif agent_cfg.class_name == "DistillationRunner":
-        runner = DistillationRunner(env, agent_cfg.to_dict(), log_dir=None, device=agent_cfg.device)
+
+    if args_cli.controller == "geometric":
+        from geometric_controller import GeometricController
+        geo_ctrl = GeometricController(env.unwrapped)
+        policy = lambda _obs: geo_ctrl.compute_actions(env.unwrapped)
+        runner = None
+        print("[INFO]: Using classical GeometricController.")
     else:
-        raise ValueError(f"Unsupported runner class: {agent_cfg.class_name}")
-    runner.load(resume_path)
+        print(f"[INFO]: Loading model checkpoint from: {resume_path}")
+        # load previously trained model
+        if agent_cfg.class_name == "OnPolicyRunner":
+            runner = MyOnPolicyRunner(env, agent_cfg.to_dict(), log_dir=None, device=agent_cfg.device)
+        elif agent_cfg.class_name == "DistillationRunner":
+            runner = DistillationRunner(env, agent_cfg.to_dict(), log_dir=None, device=agent_cfg.device)
+        else:
+            raise ValueError(f"Unsupported runner class: {agent_cfg.class_name}")
+        runner.load(resume_path)
 
-    # obtain the trained policy for inference
-    policy = runner.get_inference_policy(device=env.unwrapped.device)
+        # obtain the trained policy for inference
+        policy = runner.get_inference_policy(device=env.unwrapped.device)
 
-    # extract the neural network module
-    # we do this in a try-except to maintain backwards compatibility.
-    try:
-        # version 2.3 onwards
-        policy_nn = runner.alg.policy
-    except AttributeError:
-        # version 2.2 and below
-        policy_nn = runner.alg.actor_critic
+        # extract the neural network module
+        # we do this in a try-except to maintain backwards compatibility.
+        try:
+            # version 2.3 onwards
+            policy_nn = runner.alg.policy
+        except AttributeError:
+            # version 2.2 and below
+            policy_nn = runner.alg.actor_critic
 
-    # extract the normalizer
-    if hasattr(policy_nn, "actor_obs_normalizer"):
-        normalizer = policy_nn.actor_obs_normalizer
-    elif hasattr(policy_nn, "student_obs_normalizer"):
-        normalizer = policy_nn.student_obs_normalizer
-    else:
-        normalizer = None
+        # extract the normalizer
+        if hasattr(policy_nn, "actor_obs_normalizer"):
+            normalizer = policy_nn.actor_obs_normalizer
+        elif hasattr(policy_nn, "student_obs_normalizer"):
+            normalizer = policy_nn.student_obs_normalizer
+        else:
+            normalizer = None
 
-    # export policy to onnx/jit
-    export_model_dir = os.path.join(os.path.dirname(resume_path), "exported")
-    export_policy_as_jit(policy_nn, normalizer=normalizer, path=export_model_dir, filename="policy.pt")
-    export_policy_as_onnx(policy_nn, normalizer=normalizer, path=export_model_dir, filename="policy.onnx")
+        # export policy to onnx/jit
+        export_model_dir = os.path.join(os.path.dirname(resume_path), "exported")
+        export_policy_as_jit(policy_nn, normalizer=normalizer, path=export_model_dir, filename="policy.pt")
+        export_policy_as_onnx(policy_nn, normalizer=normalizer, path=export_model_dir, filename="policy.onnx")
 
     dt = env.unwrapped.step_dt
 
@@ -265,13 +279,18 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
         s = res["summary"]
         print(f"[EVAL] n={len(s)} success={(~s.failed).mean():.3f} return={s['return'].mean():.2f} "
               f"causes={s.cause.value_counts().to_dict()}")
-        if runner.csv_path_metrics is not None:
-            append_play_row(res, runner.cfg["run_name"], runner.env.num_envs, args_cli.checkpoint,
-                            os.path.join(runner.csv_path_metrics, f"rewards_play_{type(runner.alg).__name__}.csv"),
+        
+        csv_dir = runner.csv_path_metrics if runner is not None else getattr(agent_cfg, "csv_path_metrics", None)
+        run_name = runner.cfg["run_name"] if runner is not None else "geometric_controller"
+        alg_name = type(runner.alg).__name__ if runner is not None else "Geometric"
+
+        if csv_dir is not None:
+            append_play_row(res, run_name, env.num_envs, args_cli.checkpoint or "geometric",
+                            os.path.join(csv_dir, f"rewards_play_{alg_name}.csv"),
                             tag=args_cli.tag, seed_eval=agent_cfg.seed)
         if args_cli.record_states:
-            save_trajectories(res, args_cli.states_csv_dir or runner.csv_path_metrics or log_dir,
-                              f"tracking_3D_{runner.cfg['run_name']}.csv")
+            save_trajectories(res, args_cli.states_csv_dir or csv_dir or log_dir,
+                              f"tracking_3D_{run_name}.csv")
 
     # close the simulator
     env.close()
