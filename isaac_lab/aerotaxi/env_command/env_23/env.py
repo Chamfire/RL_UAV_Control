@@ -892,7 +892,7 @@ class UAVEnvCfg(ManagerBasedRLEnvCfg):
         self.decimation = 4  # 50 Hz de actualización para la IA
         self.episode_length_s = 25.0 # al ser punto cambiante no debe ser tan largo
         # simulation settings
-        self.sim.dt = 0.005  # 100 Hz para las físicas
+        self.sim.dt = 0.005  
         self.sim.render_interval = self.decimation
         self.commands.vel_command.resampling_time_range = (self.episode_length_s, self.episode_length_s)
         if os.environ.get("AEROTAXI_REWARD_VEL", "") == "speed":
