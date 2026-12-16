@@ -1,5 +1,6 @@
 import torch
 import isaaclab.utils.math as math_utils
+from baseline_utils import RotorAllocator
 
 
 class GeometricController:
@@ -31,6 +32,7 @@ class GeometricController:
         action_term = env.action_manager.get_term("rotors_vel")
         self.omega_hover = action_term.omega_hover
         self.thrust_scale = action_term.thrust_scale
+        self.alloc = RotorAllocator(env)
 
     def compute_actions(self, env) -> torch.Tensor:
         asset = env.scene["aerotaxi"]
@@ -75,10 +77,5 @@ class GeometricController:
         T_des = (F_des * R[:, :, 2]).sum(dim=-1, keepdim=True).clamp(min=0.0)
         tau_des = self.inertia * (-self.kp_att * e_R - self.kd_ang * ang_vel)
 
-        # 5. Asignación de rotores y conversión al espacio de acciones [-1, 1]
-        wrench = torch.cat([T_des, tau_des], dim=-1)  # (N, 4)
-        u = torch.matmul(wrench, self.A_inv.T).clamp(min=0.0)
-        omega_cmd = torch.sqrt(u)
-
-        actions = (omega_cmd / self.omega_hover - 1.0) / self.thrust_scale
-        return torch.clamp(actions, -1.0, 1.0)
+        # 5. Asignación con prioridades (empuje > roll/pitch > yaw) dentro de los límites de los rotores
+        return self.alloc(torch.cat([T_des, tau_des], dim=-1))

@@ -46,8 +46,7 @@ parser.add_argument("--see", action="store_true", default=False, help="Disable t
 parser.add_argument("--record_states", action="store_true", default=False, help="Activa el registro de posiciones y velocidades del dron y el objetivo.")
 parser.add_argument("--states_csv_dir", type=str, default=None, help="Ruta de la carpeta donde exportar el CSV de trayectorias (por defecto, usa csv_path_metrics).")
 parser.add_argument("--tag", type=str, default="", help="Nombre que tendrá la evaluación.")
-parser.add_argument("--controller", type=str, default="ppo", choices=["ppo", "geometric"], help="Controlador a evaluar.")
-# -----------------
+parser.add_argument("--controller", type=str, default="ppo", choices=["ppo", "geometric", "pid"], help="Controlador a evaluar.")# -----------------
 
 
 # append RSL-RL cli arguments
@@ -118,7 +117,7 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
     log_root_path = os.path.abspath(log_root_path)
     print(f"[INFO] Loading experiment from directory: {log_root_path}")
 
-    if args_cli.controller == "geometric":
+    if args_cli.controller != "ppo":
         resume_path = None
         log_dir = log_root_path
     else:
@@ -138,6 +137,10 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
     env_cfg.log_dir = log_dir
     # ---- Teresa ------
     env_cfg.is_test_mode = True
+    BASELINES = {
+        "geometric": ("geometric_controller", "GeometricController", "Geometric"),
+        "pid": ("pid_controller", "CascadedPIDController", "PID"),
+    }
     # ------------------
     # create isaac environment
     env = gym.make(args_cli.task, cfg=env_cfg, render_mode="rgb_array" if args_cli.video else None)
@@ -162,12 +165,13 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
     env = RslRlVecEnvWrapper(env, clip_actions=agent_cfg.clip_actions)
 
 
-    if args_cli.controller == "geometric":
-        from geometric_controller import GeometricController
-        geo_ctrl = GeometricController(env.unwrapped)
-        policy = lambda _obs: geo_ctrl.compute_actions(env.unwrapped)
+    if args_cli.controller != "ppo":
+        import importlib
+        mod_name, cls_name, _ = BASELINES[args_cli.controller]
+        ctrl = getattr(importlib.import_module(mod_name), cls_name)(env.unwrapped)
+        policy = lambda _obs: ctrl.compute_actions(env.unwrapped)
         runner = None
-        print("[INFO]: Using classical GeometricController.")
+        print(f"[INFO]: Using classical controller: {cls_name}.")
     else:
         print(f"[INFO]: Loading model checkpoint from: {resume_path}")
         # load previously trained model
@@ -279,13 +283,13 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
         s = res["summary"]
         print(f"[EVAL] n={len(s)} success={(~s.failed).mean():.3f} return={s['return'].mean():.2f} "
               f"causes={s.cause.value_counts().to_dict()}")
-        
+
         csv_dir = runner.csv_path_metrics if runner is not None else getattr(agent_cfg, "csv_path_metrics", None)
-        run_name = runner.cfg["run_name"] if runner is not None else "geometric_controller"
-        alg_name = type(runner.alg).__name__ if runner is not None else "Geometric"
+        run_name = runner.cfg["run_name"] if runner is not None else f"{args_cli.controller}_controller"
+        alg_name = type(runner.alg).__name__ if runner is not None else BASELINES[args_cli.controller][2]
 
         if csv_dir is not None:
-            append_play_row(res, run_name, env.num_envs, args_cli.checkpoint or "geometric",
+            append_play_row(res, run_name, env.num_envs, args_cli.checkpoint or args_cli.controller,
                             os.path.join(csv_dir, f"rewards_play_{alg_name}.csv"),
                             tag=args_cli.tag, seed_eval=agent_cfg.seed)
         if args_cli.record_states:

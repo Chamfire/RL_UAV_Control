@@ -1,0 +1,19 @@
+Escenario,Controlador,Fallos (%),Return,Error Medio (m),RMSE Pos (m),Error p95 (m),Error Max (m),RMSE Vel (m/s),Causas,CSV 3D
+Nominal,PPO (env_23),0.0,376.13,1.88,2.19,3.94,10.83,1.0,{'timeout': 1024},tracking_3D_ppo_random_command18_4.csv
+Nominal,Geométrico,0.7,344.16,5.04,12.48,22.06,151.06,4.02,"{'timeout': 1017, 'safety_shutdown': 5, 'bad_attitude': 2}",tracking_3D_geometric_controller.csv
+Nominal,PID en cascada,12.3,282.14,7.19,13.74,25.23,172.66,5.74,"{'timeout': 898, 'bad_attitude': 109, 'safety_shutdown': 17}",tracking_3D_pid_controller.csv
+Viento OOD (12 m/s),PPO (env_23),0.0,375.57,1.93,2.27,4.1,12.15,1.01,{'timeout': 1024},tracking_3D_ppo_random_command18_4.csv
+Viento OOD (12 m/s),Geométrico,0.6,344.77,5.02,12.51,21.62,171.68,3.95,"{'timeout': 1018, 'bad_attitude': 3, 'safety_shutdown': 3}",tracking_3D_geometric_controller.csv
+Viento OOD (12 m/s),PID en cascada,10.1,288.18,6.98,13.63,24.09,172.44,5.59,"{'timeout': 921, 'bad_attitude': 83, 'safety_shutdown': 20}",tracking_3D_pid_controller.csv
+Retardo 40 ms,PPO (env_23),0.0,375.9,1.88,2.19,3.95,10.85,1.01,{'timeout': 1024},tracking_3D_ppo_random_command18_4.csv
+Retardo 40 ms,Geométrico,0.8,342.61,5.19,12.68,22.65,150.65,4.08,"{'timeout': 1016, 'safety_shutdown': 5, 'bad_attitude': 3}",tracking_3D_geometric_controller.csv
+Retardo 40 ms,PID en cascada,13.6,278.78,7.49,13.66,25.61,227.85,5.84,"{'timeout': 885, 'bad_attitude': 122, 'safety_shutdown': 17}",tracking_3D_pid_controller.csv
+Retardo OOD (60 ms),PPO (env_23),0.0,375.52,1.89,2.21,3.97,10.86,1.02,{'timeout': 1024},tracking_3D_ppo_random_command18_4.csv
+Retardo OOD (60 ms),Geométrico,1.3,340.27,5.34,12.86,23.13,150.78,4.17,"{'timeout': 1011, 'bad_attitude': 8, 'safety_shutdown': 5}",tracking_3D_geometric_controller.csv
+Retardo OOD (60 ms),PID en cascada,19.7,266.49,8.39,16.05,28.84,177.97,6.3,"{'timeout': 822, 'bad_attitude': 174, 'safety_shutdown': 28}",tracking_3D_pid_controller.csv
+Ruta Circle,PPO (env_23),0.0,368.91,1.79,1.95,2.93,10.65,0.94,{'timeout': 1024},tracking_3D_ppo_random_command18_4.csv
+Ruta Circle,Geométrico,0.1,347.64,3.58,9.36,14.69,182.74,3.2,"{'timeout': 1023, 'bad_attitude': 1}",tracking_3D_geometric_controller.csv
+Ruta Circle,PID en cascada,0.0,308.01,4.01,5.56,11.83,33.22,3.82,{'timeout': 1024},tracking_3D_pid_controller.csv
+Ruta Lemniscate,PPO (env_23),0.0,371.45,1.38,1.54,2.43,9.53,0.86,{'timeout': 1024},tracking_3D_ppo_random_command18_4.csv
+Ruta Lemniscate,Geométrico,0.0,345.71,2.64,6.81,10.24,138.17,2.8,{'timeout': 1024},tracking_3D_geometric_controller.csv
+Ruta Lemniscate,PID en cascada,0.0,283.49,4.67,6.89,14.37,51.17,4.39,{'timeout': 1024},tracking_3D_pid_controller.csv
