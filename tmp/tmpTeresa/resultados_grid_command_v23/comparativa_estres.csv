@@ -1,0 +1,10 @@
+Escenario,Controlador,Fallos (%),Return,Error Medio (m),RMSE Pos (m),Error p95 (m),Error Max (m),RMSE Vel (m/s),Causas
+Viento severo (16 m/s),PPO (env_23),0.0,374.84,1.99,2.36,4.28,13.51,1.01,{'timeout': 1024}
+Viento severo (16 m/s),Geométrico,0.1,365.26,3.17,7.76,11.68,115.52,2.59,"{'timeout': 1023, 'bad_attitude': 1}"
+Viento severo (16 m/s),PID en cascada,0.0,369.56,0.91,1.79,3.73,28.23,1.28,{'timeout': 1024}
+Retardo OOD (100 ms),PPO (env_23),0.4,372.91,1.95,2.34,4.18,33.98,1.12,"{'timeout': 1020, 'bad_attitude': 4}"
+Retardo OOD (100 ms),Geométrico,0.6,363.07,3.11,8.15,12.7,116.45,2.79,"{'timeout': 1018, 'bad_attitude': 6}"
+Retardo OOD (100 ms),PID en cascada,0.4,363.86,1.16,2.92,4.87,81.73,1.7,"{'timeout': 1020, 'bad_attitude': 3, 'safety_shutdown': 1}"
+Retardo OOD (150 ms),PPO (env_23),6.0,353.78,2.15,2.73,5.06,54.49,1.44,"{'timeout': 963, 'bad_attitude': 59, 'below_min_altitude': 2}"
+Retardo OOD (150 ms),Geométrico,1.7,358.54,3.26,8.64,13.33,134.14,2.93,"{'timeout': 1007, 'bad_attitude': 13, 'below_min_altitude': 3, 'safety_shutdown': 1}"
+Retardo OOD (150 ms),PID en cascada,4.3,345.08,2.17,6.6,8.47,164.29,2.79,"{'timeout': 980, 'bad_attitude': 37, 'safety_shutdown': 7}"

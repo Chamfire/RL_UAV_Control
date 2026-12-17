@@ -1,3 +1,5 @@
+import os
+import json
 import torch
 import isaaclab.utils.math as math_utils
 from baseline_utils import RotorAllocator
@@ -19,6 +21,18 @@ class GeometricController:
         self.kp_att = torch.tensor([8.0, 8.0, 4.0], device=self.device)
         self.kd_ang = torch.tensor([4.5, 4.5, 2.5], device=self.device)
 
+        # Sobrescritura de ganancias para la búsqueda aleatoria (variable de entorno GEO_GAINS, JSON)
+        overrides = os.environ.get("GEO_GAINS")
+        if overrides:
+            for k, v in json.loads(overrides).items():
+                setattr(self, k, torch.tensor(v, device=self.device, dtype=torch.float32))
+            print(f"[GEO-GAINS] {overrides}", flush=True)
+
+        # Feedforward de aceleración de referencia (término estándar de Lee/Mellinger)
+        self.dt = env.step_dt
+        self.prev_vref = None
+        self.a_ff_max = 5.0  # m/s^2, evita picos por discontinuidades de la referencia
+
         # Matriz de asignación A (4x4) idéntica a la física de env.py
         x = torch.tensor([0.5, 0.5, -2.5, -2.5], device=self.device)
         y = torch.tensor([1.95, -1.95, 1.55, -1.55], device=self.device)
@@ -34,6 +48,18 @@ class GeometricController:
         self.thrust_scale = action_term.thrust_scale
         self.alloc = RotorAllocator(env)
 
+    def _reference_acceleration(self, env, v_ref: torch.Tensor) -> torch.Tensor:
+        """Aceleración de referencia por diferencias finitas de la velocidad de referencia."""
+        if self.prev_vref is None:
+            a_ref = torch.zeros_like(v_ref)
+        else:
+            a_ref = (v_ref - self.prev_vref) / self.dt
+        a_ref[env.episode_length_buf <= 1] = 0.0          # primeros pasos de cada episodio
+        n = a_ref.norm(dim=-1, keepdim=True)
+        a_ref = a_ref * torch.clamp(self.a_ff_max / (n + 1e-6), max=1.0)
+        self.prev_vref = v_ref.clone()
+        return a_ref
+
     def compute_actions(self, env) -> torch.Tensor:
         asset = env.scene["aerotaxi"]
         cmd = env.command_manager.get_term("vel_command")
@@ -46,9 +72,10 @@ class GeometricController:
 
         e_pos = cmd.target_pos - pos
         e_vel = cmd.target_vel - vel
+        a_ref = self._reference_acceleration(env, cmd.target_vel)
 
-        # 2. Bucle de posición -> Fuerza deseada en mundo
-        a_des = self.kp_pos * e_pos + self.kd_vel * e_vel
+        # 2. Bucle de posición -> Fuerza deseada en mundo (con feedforward de aceleración)
+        a_des = self.kp_pos * e_pos + self.kd_vel * e_vel + a_ref
         a_des[:, 2] += self.g
         F_des = self.mass * a_des
 

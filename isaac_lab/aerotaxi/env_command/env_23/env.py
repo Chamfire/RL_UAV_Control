@@ -509,7 +509,7 @@ class UAVcommandTerm(CommandTerm):
         self.horizon_mode = _env_override("HORIZON_MODE", str, cfg.horizon_mode)
         self._gen = ReferenceGenerator(
             self.num_envs, self.dt, self.device,
-            a_max=cfg.a_max,
+            a_max=_env_override("AEROTAXI_A_MAX", float, cfg.a_max),
             speed_range=cfg.speed_range,
             vz_init=cfg.vz_init,
             vz_change=cfg.vz_change,
@@ -519,7 +519,7 @@ class UAVcommandTerm(CommandTerm):
             vmax_xy=cfg.vmax_xy,
             mode=mode,
             t_ramp=cfg.t_ramp,
-            yaw_rate_max=cfg.yaw_rate_max,
+            yaw_rate_max=_env_override("AEROTAXI_YAW_RATE", float, cfg.yaw_rate_max),
         )
         self.lookahead_time = torch.zeros(self.num_envs, device=self.device)
         self._command = torch.zeros(self.num_envs, 3, device=self.device)

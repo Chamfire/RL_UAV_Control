@@ -130,18 +130,20 @@ class ReferenceGenerator:
 
     def __init__(self, num_envs: int, dt: float, device, *, a_max=1.5, speed_range=(3.0, 6.0), vz_init=0.4,
                  vz_change=0.8, p_change_z=0.01, yaw_rate_max=0.25, fence_xy=45.0, fence_margin=3.0,
-                 z_limits=(1.75, 20.0), vmax_xy=6.0, t_ramp=5.0, mode="random"):
+                 z_limits=(1.75, 20.0), vmax_xy=6.0, t_ramp=5.0, mode="random", turn_period=4.0):
         self.n, self.dt, self.device, self.mode = num_envs, dt, device, mode
         self.a_max, self.speed_range, self.vz_init, self.vz_change = a_max, speed_range, vz_init, vz_change
         self.p_change_z, self.yaw_rate_max = p_change_z, yaw_rate_max
         self.fence = fence_xy - fence_margin
         self.z_limits, self.vmax_xy, self.t_ramp = z_limits, vmax_xy, t_ramp
+        self.turn_period = turn_period
         z = lambda *s: torch.zeros(*s, device=device)
         self.pos, self.vel, self.vel_goal = z(num_envs, 3), z(num_envs, 3), z(num_envs, 3)
         self.yaw_rate = z(num_envs)
         # parametros de las familias analiticas
         self.t, self.amp, self.w, self.phi, self.amp_z = z(num_envs), z(num_envs), z(num_envs), z(num_envs), z(num_envs)
         self.pos0 = z(num_envs, 3)
+        self.t_turn = z(num_envs)  # temporizador de giros (solo mode="zigzag")
 
     # ------------------------------------------------------------------
     def reset(self, env_ids, pos0: torch.Tensor, vel0: torch.Tensor):
@@ -150,7 +152,8 @@ class ReferenceGenerator:
         self.pos[ids] = pos0
         self.pos0[ids] = pos0
         self.t[ids] = 0.0
-        if self.mode == "random":
+        self.t_turn[ids] = 0.0
+        if self.mode in ("random", "zigzag")
             speed = _u(n, *self.speed_range, self.device)
             ang = _u(n, 0.0, 2 * math.pi, self.device)
             self.vel_goal[ids] = torch.stack(
@@ -176,10 +179,26 @@ class ReferenceGenerator:
 
     # ------------------------------------------------------------------
     def step(self):
-        if self.mode == "random":
+        if self.mode == "zigzag":
+            self._zigzag_turn()
+        if self.mode in ("random", "zigzag"):
             self._step_random()
         else:
             self._step_analytic()
+
+    def _zigzag_turn(self):
+        """Solo evaluacion: cada `turn_period` s gira la velocidad meta U(90,150) grados (signo aleatorio)."""
+        self.t_turn += self.dt
+        due = self.t_turn >= self.turn_period
+        n = int(due.sum())
+        if n == 0:
+            return
+        ang = _u(n, math.radians(90.0), math.radians(150.0), self.device)
+        ang = ang * torch.where(torch.rand(n, device=self.device) < 0.5, -1.0, 1.0)
+        c, s = torch.cos(ang), torch.sin(ang)
+        vx, vy = self.vel_goal[due, 0].clone(), self.vel_goal[due, 1].clone()
+        self.vel_goal[due, 0], self.vel_goal[due, 1] = vx * c - vy * s, vx * s + vy * c
+        self.t_turn[due] = 0.0
 
     def _step_random(self):
         dt = self.dt

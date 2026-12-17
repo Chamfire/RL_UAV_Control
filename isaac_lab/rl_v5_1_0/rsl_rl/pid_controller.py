@@ -1,3 +1,5 @@
+import os
+import json
 import torch
 import isaaclab.utils.math as math_utils
 
@@ -35,12 +37,35 @@ class CascadedPIDController:
         self.ki_rate = torch.tensor([0.5, 0.5, 0.2], device=dev)
         self.i_rate_max = 0.5                                               # rad/s^2
 
+        # Sobrescritura de ganancias para la búsqueda aleatoria (variable de entorno PID_GAINS, JSON)
+        overrides = os.environ.get("PID_GAINS")
+        if overrides:
+            for k, v in json.loads(overrides).items():
+                setattr(self, k, torch.tensor(v, device=dev, dtype=torch.float32))
+            print(f"[PID-GAINS] {overrides}", flush=True)
+
+        # Feedforward de aceleración de referencia
+        self.prev_vref = None
+        self.a_ff_max = 5.0                                                 # m/s^2
+
         n = env.num_envs
         self.i_vel = torch.zeros(n, 3, device=dev)
         self.i_rate = torch.zeros(n, 3, device=dev)
 
         self.alloc = RotorAllocator(env)
         self.yaw_ref = YawReference(env)
+
+    def _reference_acceleration(self, env, v_ref: torch.Tensor) -> torch.Tensor:
+        """Aceleración de referencia por diferencias finitas de la velocidad de referencia."""
+        if self.prev_vref is None:
+            a_ref = torch.zeros_like(v_ref)
+        else:
+            a_ref = (v_ref - self.prev_vref) / self.dt
+        a_ref[env.episode_length_buf <= 1] = 0.0          # primeros pasos de cada episodio
+        n = a_ref.norm(dim=-1, keepdim=True)
+        a_ref = a_ref * torch.clamp(self.a_ff_max / (n + 1e-6), max=1.0)
+        self.prev_vref = v_ref.clone()
+        return a_ref
 
     def compute_actions(self, env) -> torch.Tensor:
         asset = env.scene["aerotaxi"]
@@ -62,7 +87,7 @@ class CascadedPIDController:
         # 2. Velocidad (PI) -> aceleración deseada (mundo)
         e_v = v_sp - vel
         self.i_vel = (self.i_vel + self.ki_vel * e_v * self.dt).clamp(-self.i_vel_max, self.i_vel_max)
-        a = self.kp_vel * e_v + self.i_vel
+        a = self.kp_vel * e_v + self.i_vel + self._reference_acceleration(env, cmd.target_vel)
 
         a_max_xy = self.g * torch.tan(torch.tensor(self.max_tilt, device=self.device))
         a_xy = a[:, :2]
